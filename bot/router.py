@@ -8,6 +8,7 @@ from bot.handlers.ta import (
     handle_bottest,
     handle_clear_queue,
     handle_close_queue,
+    handle_errorlog,
     handle_next,
     handle_next_group,
     handle_ta,
@@ -33,6 +34,7 @@ TA_ONLY_HANDLERS: dict[str, Callable[[Request], None]] = {
     "closequeue": handle_close_queue,
     "ta": handle_ta,
     "bottest": handle_bottest,
+    "errorlog": handle_errorlog,
 }
 
 

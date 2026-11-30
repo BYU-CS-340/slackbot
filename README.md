@@ -30,6 +30,8 @@ Students can join only one queue at a time. In-person queue order starts when th
 | `/ta add @student`     | Grant TA access.                                                    |
 | `/ta rmv @student`     | Remove TA access.                                                   |
 | `/bottest`             | Show the parsed command, arguments, and requester ID.               |
+| `/errorlog`            | Get the bot's error log (`db/error.log`) as a direct message.       |
+| `/errorlog clear`      | Empty the error log.                                                |
 
 ### Group consent and fairness
 
@@ -44,7 +46,8 @@ Configure these settings before deploying:
 1. Set `SLACK_BOT_TOKEN` in the JSON object `slackbot_authkeys` in the `/secrets` directory. It is used to open the consent form.
 2. Set `SLACK_SIGNING_SECRET` in the JSON object `slackbot_authkeys` in the `/secrets` directory. **The endpoint rejects all requests if this is missing.** Keep both secrets out of the repository.
 3. In the [Slack app settings](https://api.slack.com/apps), select TWEETER BOT and register the commands listed above under **Slash Commands**, using the same Request URL pointing to `index.php`. Register the group command as `/next-group` with usage hint `<number>`; remove any old `/next_group` registration. Enable **Escape channels, users, and links** for commands that accept user mentions.
-4. Enable **Interactivity & Shortcuts** and set its Request URL to the same endpoint so the bot receives form submissions.
+4. Under **OAuth & Permissions**, add the bot scopes `files:write` and `im:write` (used by `/errorlog` to send the log as a DM), then reinstall the app.
+5. Enable **Interactivity & Shortcuts** and set its Request URL to the same endpoint so the bot receives form submissions.
 
 If the app is not visible, ask a professor for workspace admin on Slack or Dev Collaboration in the app page. The popup uses Slack's [`views.open`](https://docs.slack.dev/reference/methods/views.open/) API and [modal submission callbacks](https://docs.slack.dev/surfaces/modals/).
 
