@@ -1,6 +1,6 @@
 ﻿# CS340 Slack bot
 
-TweeterBot manages online and in-person passoff queues for CS340. `index.php` verifies incoming Slack requests and forwards them to `slackbot.py`. Queue data is stored in `db/queue.sqlite`.
+TweeterBot manages online and in-person passoff queues for CS340. `index.php` verifies incoming Slack requests and forwards them to `slackbot.py`, a thin entry point; the bot logic lives in the `bot/` package (see [Code layout](#code-layout)). Queue data is stored in `db/queue.sqlite`.
 
 ## Student commands
 
@@ -30,6 +30,8 @@ Students can join only one queue at a time. In-person queue order starts when th
 | `/ta add @student`     | Grant TA access.                                                    |
 | `/ta rmv @student`     | Remove TA access.                                                   |
 | `/bottest`             | Show the parsed command, arguments, and requester ID.               |
+| `/errorlog`            | Get the bot's error log (`db/error.log`) as a direct message.       |
+| `/errorlog clear`      | Empty the error log.                                                |
 
 ### Group consent and fairness
 
@@ -44,7 +46,8 @@ Configure these settings before deploying:
 1. Set `SLACK_BOT_TOKEN` in the JSON object `slackbot_authkeys` in the `/secrets` directory. It is used to open the consent form.
 2. Set `SLACK_SIGNING_SECRET` in the JSON object `slackbot_authkeys` in the `/secrets` directory. **The endpoint rejects all requests if this is missing.** Keep both secrets out of the repository.
 3. In the [Slack app settings](https://api.slack.com/apps), select TWEETER BOT and register the commands listed above under **Slash Commands**, using the same Request URL pointing to `index.php`. Register the group command as `/next-group` with usage hint `<number>`; remove any old `/next_group` registration. Enable **Escape channels, users, and links** for commands that accept user mentions.
-4. Enable **Interactivity & Shortcuts** and set its Request URL to the same endpoint so the bot receives form submissions.
+4. Under **OAuth & Permissions**, add the bot scopes `files:write` and `im:write` (used by `/errorlog` to send the log as a DM), then reinstall the app.
+5. Enable **Interactivity & Shortcuts** and set its Request URL to the same endpoint so the bot receives form submissions.
 
 If the app is not visible, ask a professor for workspace admin on Slack or Dev Collaboration in the app page. The popup uses Slack's [`views.open`](https://docs.slack.dev/reference/methods/views.open/) API and [modal submission callbacks](https://docs.slack.dev/surfaces/modals/).
 
@@ -60,7 +63,31 @@ TA access is stored in `secrets/ta_slack_member_ids.json`. If nobody has TA acce
 
 ## Development
 
-`run()` routes slash commands to `run_action()` and modal submissions to `handle_interaction()`. To add a command, register its name without the leading slash in the student or TA-only handler dictionary. Handlers accept a `Request` and return `None`.
+### Code layout
+
+```
+slackbot.py            Entry point: slash commands go to the router, modal submissions to handlers/consent.py
+bot/
+  config.py            File paths and secret loading
+  router.py            Maps each command to its handler; marks which are TA-only
+  auth.py              TA permission checks
+  formatting.py        Queue list and position text
+  handlers/
+    student.py         /wait /passoff* /nevermind /queue
+    ta.py              /next* /next-group /clearqueue /closequeue /ta /bottest
+    errorlog.py        /errorlog, /errorlog clear
+    consent.py         In-person consent modal (open + submission)
+  slack/
+    request.py         Request, parsing the incoming command and @-mentions
+    responses.py       send_message / send_error (the JSON reply to Slack)
+    api.py             Outgoing Slack Web API calls (views.open, file upload)
+  storage/
+    queue_db.py        PersistentQueue (SQLite)
+    errorlog.py        Appends failures to db/error.log
+```
+
+
+`run()` routes slash commands to `run_action()` and modal submissions to `handle_interaction()`. To add a command, write its handler in `bot/handlers/` and register its name without the leading slash in `STUDENT_HANDLERS` or `TA_ONLY_HANDLERS` in `bot/router.py`. Handlers accept a `Request` and return `None`.
 
 The request exposes `action`, `args`, `requester_id`, and `trigger_id`. Use `PersistentQueue` for database access and `parse_arg_as_user()` for user mentions. Queue selection and removal happen in a single transaction to prevent concurrent TAs from calling the same student.
 
