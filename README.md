@@ -1,6 +1,6 @@
 ﻿# CS340 Slack bot
 
-TweeterBot manages online and in-person passoff queues for CS340. `index.php` verifies incoming Slack requests and forwards them to `slackbot.py`. Queue data is stored in `db/queue.sqlite`.
+TweeterBot manages online and in-person passoff queues for CS340. `index.php` verifies incoming Slack requests and forwards them to `slackbot.py`, a thin entry point; the bot logic lives in the `bot/` package (`queue_db.py` for SQLite storage, `router.py` for command dispatch, `handlers/` for student, TA and consent-modal commands). Queue data is stored in `db/queue.sqlite`.
 
 ## Student commands
 
