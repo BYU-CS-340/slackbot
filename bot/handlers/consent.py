@@ -2,19 +2,18 @@
 
 import json
 import urllib.error
-import urllib.request
 from typing import Any
 
-from bot.auth import load_slackbot_auth
+from bot.config import load_slackbot_auth
 from bot.formatting import total_ahead
-from bot.messaging import send_message
-from bot.models import Request
-from bot.queue_db import PersistentQueue
+from bot.slack import api as slack_api
+from bot.slack.request import Request
+from bot.slack.responses import send_message
+from bot.storage.queue_db import PersistentQueue
 
 
 def open_consent_modal(req: Request) -> None:
-    token = load_slackbot_auth()["SLACK_BOT_TOKEN"]
-    if not token or not req.trigger_id:
+    if not load_slackbot_auth().get("SLACK_BOT_TOKEN") or not req.trigger_id:
         send_message("Could not open the join form. Please contact a TA; you have not joined the queue.")
         return
     view = {
@@ -34,21 +33,11 @@ def open_consent_modal(req: Request) -> None:
              ]}},
         ],
     }
-    request = urllib.request.Request(
-        "https://slack.com/api/views.open",
-        data=json.dumps({"trigger_id": req.trigger_id, "view": view}).encode(),
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(request, timeout=2) as response:
-            result = json.load(response)
-        if not result.get("ok"):
-            raise ValueError("Slack rejected modal")
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        slack_api.call("views.open", trigger_id=req.trigger_id, view=json.dumps(view))
+    except (slack_api.SlackApiError, urllib.error.URLError, TimeoutError, OSError, ValueError):
         send_message("Could not open the join form. Please try /passoff-inperson again. "
                      "You have not joined the queue.")
-        return
 
 
 def handle_interaction(payload: dict[str, Any]) -> None:

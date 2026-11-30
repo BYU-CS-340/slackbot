@@ -1,12 +1,11 @@
 # Copyright 2025 Brigham Young University. All rights reserved.
 
-import json
 import os
 import sqlite3
 from pathlib import Path
 from typing import Any
 
-from bot.config import DB_PATH, TA_DICT_PATH
+from bot.config import DB_PATH
 
 
 class IndividualPassoffRequired(Exception):
@@ -143,8 +142,3 @@ class PersistentQueue:
                 [(user,) for user in users],
             )
             return users
-
-    def is_user_a_ta(self, user_id: str) -> bool:
-        with TA_DICT_PATH.open("r") as f:
-            ta_user_ids = json.load(f)
-        return user_id in ta_user_ids

@@ -3,10 +3,9 @@
 from bot.auth import require_ta_or_halt
 from bot.formatting import build_queues_string, total_ahead
 from bot.handlers.consent import open_consent_modal
-from bot.messaging import send_message
-from bot.models import Request
-from bot.parsing import parse_arg_as_user
-from bot.queue_db import PersistentQueue
+from bot.slack.request import parse_arg_as_user, Request
+from bot.slack.responses import send_message
+from bot.storage.queue_db import PersistentQueue
 
 
 def handle_wait(req: Request) -> None:

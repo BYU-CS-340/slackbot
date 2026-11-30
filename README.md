@@ -1,6 +1,6 @@
 ﻿# CS340 Slack bot
 
-TweeterBot manages online and in-person passoff queues for CS340. `index.php` verifies incoming Slack requests and forwards them to `slackbot.py`, a thin entry point; the bot logic lives in the `bot/` package (`queue_db.py` for SQLite storage, `router.py` for command dispatch, `handlers/` for student, TA and consent-modal commands). Queue data is stored in `db/queue.sqlite`.
+TweeterBot manages online and in-person passoff queues for CS340. `index.php` verifies incoming Slack requests and forwards them to `slackbot.py`, a thin entry point; the bot logic lives in the `bot/` package (see [Code layout](#code-layout)). Queue data is stored in `db/queue.sqlite`.
 
 ## Student commands
 
@@ -63,7 +63,31 @@ TA access is stored in `secrets/ta_slack_member_ids.json`. If nobody has TA acce
 
 ## Development
 
-`run()` routes slash commands to `run_action()` and modal submissions to `handle_interaction()`. To add a command, register its name without the leading slash in the student or TA-only handler dictionary. Handlers accept a `Request` and return `None`.
+### Code layout
+
+```
+slackbot.py            Entry point: slash commands go to the router, modal submissions to handlers/consent.py
+bot/
+  config.py            File paths and secret loading
+  router.py            Maps each command to its handler; marks which are TA-only
+  auth.py              TA permission checks
+  formatting.py        Queue list and position text
+  handlers/
+    student.py         /wait /passoff* /nevermind /queue
+    ta.py              /next* /next-group /clearqueue /closequeue /ta /bottest
+    errorlog.py        /errorlog, /errorlog clear
+    consent.py         In-person consent modal (open + submission)
+  slack/
+    request.py         Request, parsing the incoming command and @-mentions
+    responses.py       send_message / send_error (the JSON reply to Slack)
+    api.py             Outgoing Slack Web API calls (views.open, file upload)
+  storage/
+    queue_db.py        PersistentQueue (SQLite)
+    errorlog.py        Appends failures to db/error.log
+```
+
+
+`run()` routes slash commands to `run_action()` and modal submissions to `handle_interaction()`. To add a command, write its handler in `bot/handlers/` and register its name without the leading slash in `STUDENT_HANDLERS` or `TA_ONLY_HANDLERS` in `bot/router.py`. Handlers accept a `Request` and return `None`.
 
 The request exposes `action`, `args`, `requester_id`, and `trigger_id`. Use `PersistentQueue` for database access and `parse_arg_as_user()` for user mentions. Queue selection and removal happen in a single transaction to prevent concurrent TAs from calling the same student.
 

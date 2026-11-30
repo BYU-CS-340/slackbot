@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from bot.queue_db import PersistentQueue
+from bot.storage.queue_db import PersistentQueue
 
 
 def build_queue_string(users: list[Any]) -> str:

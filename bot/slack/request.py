@@ -4,8 +4,18 @@ import json
 import re
 from typing import Any
 
-from bot.messaging import send_error
-from bot.models import Request
+from bot.slack.responses import send_error
+
+
+class Request:
+    """A parsed slash command."""
+
+    def __init__(self, action: str, args: list[str], requester_id: str,
+                 trigger_id: str = "") -> None:
+        self.action: str = action
+        self.args: list[str] = args
+        self.requester_id: str = requester_id
+        self.trigger_id: str = trigger_id
 
 
 def parse_args(args: list[str]) -> tuple[Any, Any]:

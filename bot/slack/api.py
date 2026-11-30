@@ -5,7 +5,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from bot.auth import load_slackbot_auth
+from bot.config import load_slackbot_auth
 
 # Slack gives slash commands 3 seconds to respond, so keep every call short.
 TIMEOUT_SECONDS = 2

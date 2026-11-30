@@ -4,9 +4,8 @@
 # index.php returns both to Slack, and anything that isn't JSON breaks the modal.
 
 from datetime import datetime
-from pathlib import Path
 
-LOG_PATH = Path("./db/error.log")
+from bot.config import ERROR_LOG_PATH as LOG_PATH
 
 
 def log(msg: str) -> None:

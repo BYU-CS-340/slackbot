@@ -5,10 +5,10 @@ import json
 import sys
 import traceback
 
-from bot.errorlog import log
 from bot.handlers.consent import handle_interaction
-from bot.parsing import extract_info, parse_args
 from bot.router import run_action
+from bot.slack.request import extract_info, parse_args
+from bot.storage.errorlog import log
 
 
 def run_interaction(raw_payload: str) -> None:
