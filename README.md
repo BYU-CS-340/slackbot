@@ -1,6 +1,6 @@
 ﻿# CS340 Slack bot
 
-TweeterBot manages online and in-person passoff queues for CS340. `index.php` verifies incoming Slack requests and forwards them to `slackbot.py`, a thin entry point; the bot logic lives in the `bot/` package (see [Code layout](#code-layout)). Queue data is stored in `db/queue.sqlite`.
+TweeterBot manages online and in-person passoff queues for CS340. `index.php` forwards incoming requests to `slackbot.py`, a thin entry point that verifies they were signed by Slack; the bot logic lives in the `bot/` package (see [Code layout](#code-layout)). Queue data is stored in `db/queue.sqlite`.
 
 ## Student commands
 
@@ -44,7 +44,7 @@ Groups never skip someone who requested an individual passoff. Selection stops b
 Configure these settings before deploying:
 
 1. Set `SLACK_BOT_TOKEN` in `secrets/slackbot_authkeys.json`. It is used to open the consent form.
-2. Set `SLACK_SIGNING_SECRET` in the same file. **The endpoint rejects all requests if this is missing.** Keep both secrets out of the repository.
+2. Set `SLACK_SIGNING_SECRET` in the same file. Copy it from **Basic Information > App Credentials** in the Slack app settings. **The endpoint rejects all requests with HTTP 401 if this is missing or wrong**, so set it before deploying. Keep both secrets out of the repository.
 3. In the [Slack app settings](https://api.slack.com/apps), select TWEETER BOT and register the commands listed above under **Slash Commands**, using the same Request URL pointing to `index.php`. Register the group command as `/next-group` with usage hint `<number>`; remove any old `/next_group` registration. Enable **Escape channels, users, and links** for commands that accept user mentions.
 4. Under **OAuth & Permissions**, add the bot scopes `files:write` and `im:write` (used by `/errorlog` to send the log as a DM), then reinstall the app.
 5. Enable **Interactivity & Shortcuts** and set its Request URL to the same endpoint so the bot receives form submissions.
@@ -65,7 +65,7 @@ If the folders were ever reachable from a browser, rotate the bot token and sign
 
 Commit and push from a local checkout, then pull changes on the server. Avoid committing from the lab machines because of repository permissions.
 
-The server needs PHP, Python 3.10 or newer with SQLite support, and write access to both `db/` and its database file. No third-party Python packages are required. Back up the database before deployment. Schema updates run automatically, preserving queue order. Legacy rows without a queue type become in-person entries; existing students without recorded consent default to individual-only passoff.
+The server needs PHP 7 or newer (with `proc_open` enabled), Python 3.10 or newer with SQLite support, and write access to both `db/` and its database file. No third-party Python packages are required. Back up the database before deployment. Schema updates run automatically, preserving queue order. Legacy rows without a queue type become in-person entries; existing students without recorded consent default to individual-only passoff.
 
 TA access is stored in `secrets/ta_slack_member_ids.json`. If nobody has TA access, restore it from `secrets/backup_slack_member_ids.json` on the server, then use `/ta add` to grant access as needed.
 
@@ -75,7 +75,7 @@ Run the tests with `python3 -m unittest discover -s tests -t .`. They use a temp
 ### Code layout
 
 ```
-slackbot.py            Entry point: slash commands go to the router, modal submissions to handlers/consent.py
+slackbot.py            Entry point: verifies the request; slash commands go to the router, modal submissions to handlers/consent.py
 bot/
   config.py            File paths (secrets/ and db/ location) and secret loading
   router.py            Maps each command to its handler; marks which are TA-only
@@ -87,6 +87,7 @@ bot/
     errorlog.py        /errorlog, /errorlog clear
     consent.py         In-person consent modal (open + submission)
   slack/
+    signature.py       Checks Slack's request signature
     request.py         Request, parsing the incoming command and @-mentions
     responses.py       send_message / send_error (the JSON reply to Slack)
     api.py             Outgoing Slack Web API calls (views.open, file upload)

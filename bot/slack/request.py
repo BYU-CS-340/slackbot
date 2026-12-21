@@ -1,7 +1,7 @@
 # Copyright 2025 Brigham Young University. All rights reserved.
 
-import json
 import re
+import urllib.parse
 from typing import Any
 
 from bot.slack.responses import send_error
@@ -18,17 +18,9 @@ class Request:
         self.trigger_id: str = trigger_id
 
 
-def parse_args(args: list[str]) -> tuple[Any, Any]:
-    if len(args) < 3:
-        send_error("Not enough arguments provided to the script.")
-
-    try:
-        http_get_data = json.loads(args[1])
-        http_post_data = json.loads(args[2])
-    except json.JSONDecodeError as e:
-        send_error(f"Error decoding JSON arguments: {e}")
-
-    return http_get_data, http_post_data
+def parse_body(body: str) -> dict[str, str]:
+    """Parse a form-encoded body. Commands without arguments send a blank "text" field, so keep blanks."""
+    return dict(urllib.parse.parse_qsl(body, keep_blank_values=True))
 
 
 def require_field(field: str, data: dict[str, Any], err_msg: str = "") -> str:
