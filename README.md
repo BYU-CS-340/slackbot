@@ -43,8 +43,8 @@ Groups never skip someone who requested an individual passoff. Selection stops b
 
 Configure these settings before deploying:
 
-1. Set `SLACK_BOT_TOKEN` in the JSON object `slackbot_authkeys` in the `/secrets` directory. It is used to open the consent form.
-2. Set `SLACK_SIGNING_SECRET` in the JSON object `slackbot_authkeys` in the `/secrets` directory. **The endpoint rejects all requests if this is missing.** Keep both secrets out of the repository.
+1. Set `SLACK_BOT_TOKEN` in `secrets/slackbot_authkeys.json`. It is used to open the consent form.
+2. Set `SLACK_SIGNING_SECRET` in the same file. **The endpoint rejects all requests if this is missing.** Keep both secrets out of the repository.
 3. In the [Slack app settings](https://api.slack.com/apps), select TWEETER BOT and register the commands listed above under **Slash Commands**, using the same Request URL pointing to `index.php`. Register the group command as `/next-group` with usage hint `<number>`; remove any old `/next_group` registration. Enable **Escape channels, users, and links** for commands that accept user mentions.
 4. Under **OAuth & Permissions**, add the bot scopes `files:write` and `im:write` (used by `/errorlog` to send the log as a DM), then reinstall the app.
 5. Enable **Interactivity & Shortcuts** and set its Request URL to the same endpoint so the bot receives form submissions.
@@ -55,6 +55,14 @@ If the app is not visible, ask a professor for workspace admin on Slack or Dev C
 
 Production is hosted on the CS lab machines at `/users/groups/cs340ta/public_html/slack`. SSH into a lab machine to access it. Contact OIT on the first floor of the TMCB if you need filesystem permissions.
 
+### Keep secrets and data out of the web root
+
+`public_html` is served to the internet, so `secrets/` and `db/` must not stay inside it. On the server, create `/users/groups/cs340ta/slackbot-private` and move both folders there together. The bot uses that folder automatically once it exists; until then it falls back to the repo folder. The web server user needs to read `secrets/` and write to `db/`. Set `SLACKBOT_PRIVATE_DIR` to use a different location. Paths to `secrets/` and `db/` in this README are relative to whichever folder is in use.
+
+If the folders were ever reachable from a browser, rotate the bot token and signing secret in the Slack app settings.
+
+### Deploying
+
 Commit and push from a local checkout, then pull changes on the server. Avoid committing from the lab machines because of repository permissions.
 
 The server needs PHP, Python 3.10 or newer with SQLite support, and write access to both `db/` and its database file. No third-party Python packages are required. Back up the database before deployment. Schema updates run automatically, preserving queue order. Legacy rows without a queue type become in-person entries; existing students without recorded consent default to individual-only passoff.
@@ -63,12 +71,13 @@ TA access is stored in `secrets/ta_slack_member_ids.json`. If nobody has TA acce
 
 ## Development
 
+Run the tests with `python3 -m unittest discover -s tests -t .`. They use a temporary folder, never the real database or secrets.
 ### Code layout
 
 ```
 slackbot.py            Entry point: slash commands go to the router, modal submissions to handlers/consent.py
 bot/
-  config.py            File paths and secret loading
+  config.py            File paths (secrets/ and db/ location) and secret loading
   router.py            Maps each command to its handler; marks which are TA-only
   auth.py              TA permission checks
   formatting.py        Queue list and position text
