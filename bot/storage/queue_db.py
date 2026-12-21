@@ -26,7 +26,8 @@ class PersistentQueue:
         self.conn = sqlite3.connect(db_name)
         self.cursor = self.conn.cursor()
         if not db_exists:
-            os.chmod(db_name, 0o777)
+            # Lab machines are shared: allow the owner and group, not everyone.
+            os.chmod(db_name, 0o660)
         self.create_tables()
 
     def __del__(self) -> None:

@@ -59,6 +59,8 @@ Production is hosted on the CS lab machines at `/users/groups/cs340ta/public_htm
 
 `public_html` is served to the internet, so `secrets/` and `db/` must not stay inside it. On the server, create `/users/groups/cs340ta/slackbot-private` and move both folders there together. The bot uses that folder automatically once it exists; until then it falls back to the repo folder. The web server user needs to read `secrets/` and write to `db/`. Set `SLACKBOT_PRIVATE_DIR` to use a different location. Paths to `secrets/` and `db/` in this README are relative to whichever folder is in use.
 
+New databases are readable and writable only by their owner and group. A database created by an older version is open to every user on the machine; fix it with `chmod 660 db/queue.sqlite`, making sure the web server user is its owner or in its group.
+
 If the folders were ever reachable from a browser, rotate the bot token and signing secret in the Slack app settings.
 
 ### Deploying
