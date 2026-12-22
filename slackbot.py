@@ -11,6 +11,7 @@ from bot.config import load_slackbot_auth
 from bot.handlers.consent import handle_interaction
 from bot.router import run_action
 from bot.slack.request import extract_info, parse_body
+from bot.slack.responses import send_message
 from bot.slack.signature import is_valid_signature
 from bot.storage.errorlog import log
 
@@ -53,13 +54,21 @@ def run_interaction(raw_payload: str) -> None:
         }}))
 
 
+def run_command(http_post_data: dict[str, str]) -> None:
+    try:
+        run_action(extract_info(http_post_data))
+    except Exception:
+        log(f"Command {http_post_data.get('command')} failed:\n" + traceback.format_exc())
+        send_message("Something went wrong and the error was logged. Please contact a TA. "
+                     "Use /queue to check the queue before trying again.")
+
+
 def run(raw_request: str) -> None:
     http_post_data = parse_body(authenticate(raw_request))
     if "payload" in http_post_data:
         run_interaction(http_post_data["payload"])
         return
-    request = extract_info(http_post_data)
-    run_action(request)
+    run_command(http_post_data)
 
 
 if __name__ == "__main__":

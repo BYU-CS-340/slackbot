@@ -6,9 +6,11 @@ import json
 import time
 import unittest
 import urllib.parse
+from unittest import mock
 
 import slackbot
 from bot.config import DB_PATH, ERROR_LOG_PATH, SLACKBOT_AUTHKEYS, TA_DICT_PATH
+from bot.slack.api import SlackApiError
 from bot.slack.signature import is_valid_signature
 from bot.storage.queue_db import PersistentQueue
 
@@ -90,6 +92,24 @@ class AuthenticationTest(BotTestCase):
         SLACKBOT_AUTHKEYS.write_text("{}")
         self.assertEqual(run(slack_request("/queue")), (slackbot.EXIT_UNAUTHORIZED, ""))
         self.assertIn("SLACK_SIGNING_SECRET is not set", self.error_log())
+
+
+class ErrorLoggingTest(BotTestCase):
+    def test_command_crash_is_logged_and_reported_as_json(self):
+        with mock.patch("bot.handlers.student.PersistentQueue", side_effect=RuntimeError("disk on fire")):
+            code, out = run(slack_request("/queue"))
+        self.assertEqual(code, 0)
+        self.assertIn("Something went wrong", json.loads(out)["text"])
+        self.assertNotIn("disk on fire", out)
+        self.assertIn("Command /queue failed", self.error_log())
+        self.assertIn("disk on fire", self.error_log())
+
+    def test_modal_failure_reason_is_logged(self):
+        SLACKBOT_AUTHKEYS.write_text(json.dumps({"SLACK_SIGNING_SECRET": SECRET, "SLACK_BOT_TOKEN": "x"}))
+        with mock.patch("bot.slack.api.call", side_effect=SlackApiError("views.open: invalid_auth")):
+            _, out = run(slack_request("/passoff-inperson", trigger_id="1"))
+        self.assertIn("You have not joined", json.loads(out)["text"])
+        self.assertIn("views.open: invalid_auth", self.error_log())
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # Copyright 2025 Brigham Young University. All rights reserved.
 
-# Diagnostics for modal submissions. Output can't go to stdout/stderr because
-# index.php returns both to Slack, and anything that isn't JSON breaks the modal.
+# Diagnostics that TAs can read with /errorlog. They can't go to stdout because
+# index.php returns it to Slack, and anything that isn't JSON breaks the reply.
 
 from datetime import datetime
 
