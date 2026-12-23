@@ -1,6 +1,7 @@
 # Copyright 2025 Brigham Young University. All rights reserved.
 
 import json
+import time
 import urllib.parse
 import urllib.request
 from typing import Any
@@ -15,7 +16,14 @@ class SlackApiError(Exception):
     pass
 
 
-def call(method: str, **params: Any) -> dict[str, Any]:
+def time_left(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Slack took too long to respond")
+    return remaining
+
+
+def call(method: str, timeout: float = TIMEOUT_SECONDS, **params: Any) -> dict[str, Any]:
     """Call a Slack Web API method with form-encoded params; raise SlackApiError unless ok."""
     token = load_slackbot_auth().get("SLACK_BOT_TOKEN")
     if not token:
@@ -26,7 +34,7 @@ def call(method: str, **params: Any) -> dict[str, Any]:
         headers={"Authorization": f"Bearer {token}"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         result = json.load(response)
     if not result.get("ok"):
         raise SlackApiError(f"{method}: {result.get('error', 'unknown error')}")
@@ -34,16 +42,21 @@ def call(method: str, **params: Any) -> dict[str, Any]:
 
 
 def send_file_to_user(user_id: str, filename: str, content: bytes, comment: str = "") -> None:
-    """DM a file to a user. Requires the files:write and im:write bot scopes."""
-    channel_id = call("conversations.open", users=user_id)["channel"]["id"]
-    upload = call("files.getUploadURLExternal", filename=filename, length=len(content))
+    """DM a file to a user. Requires the files:write and im:write bot scopes.
+
+    All four requests share one deadline, so the command can still reply in time.
+    """
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    channel_id = call("conversations.open", time_left(deadline), users=user_id)["channel"]["id"]
+    upload = call("files.getUploadURLExternal", time_left(deadline), filename=filename, length=len(content))
     with urllib.request.urlopen(
         urllib.request.Request(upload["upload_url"], data=content, method="POST"),
-        timeout=TIMEOUT_SECONDS,
+        timeout=time_left(deadline),
     ):
         pass
     call(
         "files.completeUploadExternal",
+        time_left(deadline),
         files=json.dumps([{"id": upload["file_id"], "title": filename}]),
         channel_id=channel_id,
         initial_comment=comment,
