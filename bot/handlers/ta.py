@@ -75,7 +75,7 @@ def handle_ta(req: Request) -> None:
         ta_dict = json.load(f)
 
     if len(req.args) == 0:
-        ta_list_string = "\n".join([f"<@{ta_dict[ta_id]}> ({ta_id})" for ta_id in ta_dict])
+        ta_list_string = "\n".join([f"<@{ta_id}> ({ta_dict[ta_id]})" for ta_id in ta_dict])
         send_message(f"Current TA list:\n{ta_list_string}")
         return
     if len(req.args) != 2:
