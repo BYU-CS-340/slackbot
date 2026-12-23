@@ -3,6 +3,7 @@
 import re
 
 from bot.formatting import build_queues_string
+from bot.slack.notify import send_dms
 from bot.slack.request import parse_arg_as_user, Request
 from bot.slack.responses import send_error, send_message
 from bot.storage.queue_db import IndividualPassoffRequired, PersistentQueue
@@ -17,9 +18,12 @@ def handle_next(req: Request) -> None:
         label = "either queue" if queue_type is None else ("the in-person queue" if queue_type == "inperson" else "the online queue")
         send_message(f"Hmm, no one is in {label}, so nothing was done.")
         return
-    first, kind = entry
-    instruction = f"Please DM <@{req.requester_id}> the link to your Zoom meeting." if kind == "online" else "Please come in."
-    send_message(f"You are up <@{first}>. {instruction}", private=False)
+    if entry.queue_type == "online":
+        label, instruction = "online", f"Please DM <@{req.requester_id}> the link to your Zoom meeting."
+    else:
+        label, instruction = "in-person", "Please come in."
+    send_dms([entry.user], f"You are up for your {label} passoff with <@{req.requester_id}>. {instruction}")
+    send_message(f"You are up <@{entry.user}>. {instruction}", private=False)
 
 
 def handle_next_group(req: Request) -> None:
@@ -44,6 +48,7 @@ def handle_next_group(req: Request) -> None:
     if not users:
         send_message("Hmm, no one is in the in-person queue, so nothing was done.")
         return
+    send_dms(users, f"You are up for your in-person group passoff with <@{req.requester_id}>. Please come in.")
     mentions = ", ".join(f"<@{user}>" for user in users)
     send_message(f"You are up {mentions}. Please come in.", private=False)
 

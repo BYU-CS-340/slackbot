@@ -11,11 +11,11 @@ from bot.storage.queue_db import PersistentQueue
 def handle_wait(req: Request) -> None:
     p = PersistentQueue()
     entries = p.get_entries()
-    online = sum(kind == "online" for _, kind in entries)
+    online = sum(entry.queue_type == "online" for entry in entries)
     msg = f"There are {len(entries)} people across both queues ({online} online, {len(entries) - online} in-person)!"
-    for position, (user, kind) in enumerate(entries):
+    for position, (user, kind, _) in enumerate(entries):
         if user == req.requester_id:
-            local_position = sum(other_kind == kind for _, other_kind in entries[:position])
+            local_position = sum(other.queue_type == kind for other in entries[:position])
             label = "in-person" if kind == "inperson" else kind
             msg += f" You are in the {label} queue, with {local_position} people ahead in that queue and {position} ahead across both queues."
             break

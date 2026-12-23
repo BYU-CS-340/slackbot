@@ -2,14 +2,21 @@
 
 import os
 import sqlite3
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from bot.config import DB_PATH
 
 
 class IndividualPassoffRequired(Exception):
     pass
+
+
+class Entry(NamedTuple):
+    user: str
+    queue_type: str
+    joined_at: int | None  # Unix time; None if they joined before join times were recorded.
 
 
 # Database, and folder it is in, must be writeable. This is why it is in a ./db folder.
@@ -51,22 +58,24 @@ class PersistentQueue:
                     "ALTER TABLE queue ADD COLUMN group_ok INTEGER NOT NULL "
                     "DEFAULT 0 CHECK(group_ok IN (0, 1))"
                 )
+            if "joined_at" not in columns:
+                self.cursor.execute("ALTER TABLE queue ADD COLUMN joined_at INTEGER")
             self.cursor.execute(
                 "CREATE TABLE IF NOT EXISTS consent_submissions(view_id TEXT PRIMARY KEY)"
             )
 
-    def get_entries(self, queue_type: str | None = None) -> list[tuple[str, str]]:
+    def get_entries(self, queue_type: str | None = None) -> list[Entry]:
         if queue_type is None:
-            self.cursor.execute("SELECT user, queue_type FROM queue ORDER BY rowid")
+            self.cursor.execute("SELECT user, queue_type, joined_at FROM queue ORDER BY rowid")
         else:
             self.cursor.execute(
-                "SELECT user, queue_type FROM queue WHERE queue_type = ? ORDER BY rowid",
+                "SELECT user, queue_type, joined_at FROM queue WHERE queue_type = ? ORDER BY rowid",
                 [queue_type],
             )
-        return self.cursor.fetchall()
+        return [Entry(*row) for row in self.cursor.fetchall()]
 
     def get_users_in_queue(self, queue_type: str | None = None) -> list[str]:
-        return [user for user, _ in self.get_entries(queue_type)]
+        return [entry.user for entry in self.get_entries(queue_type)]
 
     def get_postion_in_queue(self, user_id: str, queue_type: str | None = None) -> int | None:
         users = self.get_users_in_queue(queue_type)
@@ -93,8 +102,8 @@ class PersistentQueue:
             if self.is_user_in_queue(user_id):
                 return None
             self.cursor.execute(
-                "INSERT INTO queue (user, queue_type, group_ok) VALUES (?, ?, ?)",
-                [user_id, queue_type, int(group_ok and queue_type == "inperson")]
+                "INSERT INTO queue (user, queue_type, group_ok, joined_at) VALUES (?, ?, ?, ?)",
+                [user_id, queue_type, int(group_ok and queue_type == "inperson"), int(time.time())]
             )
             return self.get_postion_in_queue(user_id, queue_type)
 
@@ -102,7 +111,7 @@ class PersistentQueue:
         with self.conn:
             self.cursor.execute("DELETE FROM queue WHERE user = ?", [user_id])
 
-    def clear_queue(self) -> list[tuple[str, str]]:
+    def clear_queue(self) -> list[Entry]:
         """Empty both queues and return exactly the entries that were removed."""
         with self.conn:
             self.cursor.execute("BEGIN IMMEDIATE")
@@ -110,7 +119,7 @@ class PersistentQueue:
             self.cursor.execute("DELETE FROM queue")
             return entries
 
-    def next_entry(self, queue_type: str | None = None) -> tuple[str, str] | None:
+    def next_entry(self, queue_type: str | None = None) -> Entry | None:
         # rowid orders all joins, including ties in wall-clock time. Taking the
         # oldest entry and removing it must be atomic across concurrent TAs.
         with self.conn:
@@ -119,12 +128,12 @@ class PersistentQueue:
             if not entries:
                 return None
             first = entries[0]
-            self.cursor.execute("DELETE FROM queue WHERE user = ?", [first[0]])
+            self.cursor.execute("DELETE FROM queue WHERE user = ?", [first.user])
             return first
 
     def next(self, queue_type: str | None = None) -> str | None:
         entry = self.next_entry(queue_type)
-        return entry[0] if entry else None
+        return entry.user if entry else None
 
     def next_group(self, count: int) -> list[str]:
         if type(count) is not int or not 1 <= count <= 5:
