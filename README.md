@@ -28,7 +28,7 @@ Students can join only one queue at a time. In-person queue order starts when th
 | `/closequeue`          | Announce closing and clear both queues. New joins remain enabled.   |
 | `/ta`                  | List TAs.                                                           |
 | `/ta add @student`     | Grant TA access.                                                    |
-| `/ta rmv @student`     | Remove TA access.                                                   |
+| `/ta rmv @student`     | Remove TA access. The last TA can't be removed.                     |
 | `/bottest`             | Show the parsed command, arguments, and requester ID.               |
 | `/errorlog`            | Get the bot's error log (`db/error.log`) as a direct message.       |
 | `/errorlog clear`      | Empty the error log.                                                |
@@ -69,7 +69,9 @@ Commit and push from a local checkout, then pull changes on the server. Avoid co
 
 The server needs PHP 7 or newer (with `proc_open` enabled), Python 3.10 or newer with SQLite support, and write access to both `db/` and its database file. No third-party Python packages are required. Back up the database before deployment. Schema updates run automatically, preserving queue order. Legacy rows without a queue type become in-person entries; existing students without recorded consent default to individual-only passoff.
 
-TA access is stored in `secrets/ta_slack_member_ids.json`. If nobody has TA access, restore it from `secrets/backup_slack_member_ids.json` on the server, then use `/ta add` to grant access as needed.
+TA access is stored in the `tas` table of `db/queue.sqlite`. The first command that needs it imports `secrets/ta_slack_member_ids.json` (a JSON object of `{"<member ID>": "<name>"}`); after that, the file is ignored and only `/ta` changes access. The bot refuses to remove the last TA.
+
+If nobody with TA access is available, back up the database, restore the JSON file from `secrets/backup_slack_member_ids.json`, and run `DELETE FROM tas;` on the database. The next TA command imports the file again.
 
 ## Development
 
@@ -95,12 +97,13 @@ bot/
     api.py             Outgoing Slack Web API calls (views.open, file upload)
   storage/
     queue_db.py        PersistentQueue (SQLite)
+    ta_db.py           TaList, who has TA access (SQLite)
     errorlog.py        Appends failures to db/error.log
 ```
 
 
 `run()` routes slash commands to `run_action()` and modal submissions to `handle_interaction()`. To add a command, write its handler in `bot/handlers/` and register its name without the leading slash in `STUDENT_HANDLERS` or `TA_ONLY_HANDLERS` in `bot/router.py`. Handlers accept a `Request` and return `None`.
 
-The request exposes `action`, `args`, `requester_id`, and `trigger_id`. Use `PersistentQueue` for database access and `parse_arg_as_user()` for user mentions. Queue selection and removal happen in a single transaction to prevent concurrent TAs from calling the same student.
+The request exposes `action`, `args`, `requester_id`, and `trigger_id`. Use `PersistentQueue` for queue access, `TaList` for TA access, and `parse_arg_as_user()` for user mentions. Queue selection and removal happen in a single transaction to prevent concurrent TAs from calling the same student.
 
 Use `send_message()` for a private command response or `send_message(..., private=False)` for a channel announcement. Mention users as `<@USER_ID>`. Emit only one JSON response per request; modal submissions use Slack's response-action format.

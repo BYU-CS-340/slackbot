@@ -1,13 +1,12 @@
 # Copyright 2025 Brigham Young University. All rights reserved.
 
-import json
 import re
 
-from bot.config import TA_DICT_PATH
 from bot.formatting import build_queues_string
 from bot.slack.request import parse_arg_as_user, Request
 from bot.slack.responses import send_error, send_message
 from bot.storage.queue_db import IndividualPassoffRequired, PersistentQueue
+from bot.storage.ta_db import LastTaError, TaList
 
 
 def handle_next(req: Request) -> None:
@@ -71,10 +70,10 @@ def handle_close_queue(req: Request) -> None:
 
 
 def handle_ta(req: Request) -> None:
-    with TA_DICT_PATH.open("r") as f:
-        ta_dict = json.load(f)
+    ta_list = TaList()
 
     if len(req.args) == 0:
+        ta_dict = ta_list.get_all()
         ta_list_string = "\n".join([f"<@{ta_id}> ({ta_dict[ta_id]})" for ta_id in ta_dict])
         send_message(f"Current TA list:\n{ta_list_string}")
         return
@@ -86,23 +85,24 @@ def handle_ta(req: Request) -> None:
     specified_user_id, specified_user_name = parse_arg_as_user(req.args[1])
 
     if subcmd == "add":
-        if specified_user_id in ta_dict:
+        if not ta_list.add(specified_user_id, specified_user_name):
             send_message("User is already a TA.")
             return
-        ta_dict[specified_user_id] = specified_user_name
 
     elif subcmd == "rmv":
-        if specified_user_id not in ta_dict:
+        try:
+            removed = ta_list.remove(specified_user_id)
+        except LastTaError:
+            send_message("That is the only TA. Add another TA before removing them.")
+            return
+        if not removed:
             send_message("User is not currently a TA.")
             return
-        del ta_dict[specified_user_id]
 
     else:
         send_error("Invalid usage. Valid subcommands are '/ta add <user>' and '/ta rmv <user>'")
         return
 
-    with TA_DICT_PATH.open("w") as f:
-        json.dump(ta_dict, f)
     send_message("Updated TA list successfully.")
 
 
