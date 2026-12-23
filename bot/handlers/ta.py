@@ -50,18 +50,15 @@ def handle_next_group(req: Request) -> None:
 
 
 def handle_clear_queue(req: Request) -> None:
-    p = PersistentQueue()
-    entries = p.get_entries()
+    entries = PersistentQueue().clear_queue()
     if not entries:
         send_message("Ain't nobody here.")
         return
-    p.clear_queue()
     send_message(f"The following {len(entries)} people were cleared from both queues:\n{build_queues_string(entries)}", private=False)
 
 
 def handle_close_queue(req: Request) -> None:
-    p = PersistentQueue()
-    entries = p.get_entries()
+    entries = PersistentQueue().clear_queue()
     send_message(
         "Closing both queues for the night.\n\nSorry we couldn't get to everyone, "
         "but don't worry--if you were on either queue an hour before the official closing time "
@@ -71,7 +68,6 @@ def handle_close_queue(req: Request) -> None:
         "\n\n'Night, y'all!",
         private=False,
     )
-    p.clear_queue()
 
 
 def handle_ta(req: Request) -> None:

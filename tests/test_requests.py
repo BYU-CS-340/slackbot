@@ -1,4 +1,5 @@
 import contextlib
+import gc
 import hashlib
 import hmac
 import io
@@ -42,6 +43,7 @@ def run(raw_request):
 
 class BotTestCase(unittest.TestCase):
     def setUp(self):
+        gc.collect()  # Close leftover connections; Windows can't delete an open database.
         for path in (DB_PATH, ERROR_LOG_PATH):
             path.unlink(missing_ok=True)
         SLACKBOT_AUTHKEYS.parent.mkdir(exist_ok=True)

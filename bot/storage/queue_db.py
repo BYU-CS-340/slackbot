@@ -102,9 +102,13 @@ class PersistentQueue:
         with self.conn:
             self.cursor.execute("DELETE FROM queue WHERE user = ?", [user_id])
 
-    def clear_queue(self) -> None:
+    def clear_queue(self) -> list[tuple[str, str]]:
+        """Empty both queues and return exactly the entries that were removed."""
         with self.conn:
+            self.cursor.execute("BEGIN IMMEDIATE")
+            entries = self.get_entries()
             self.cursor.execute("DELETE FROM queue")
+            return entries
 
     def next_entry(self, queue_type: str | None = None) -> tuple[str, str] | None:
         # rowid orders all joins, including ties in wall-clock time. Taking the
