@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 from bot import deadline
 from bot.config import ConfigError, load_slackbot_auth
@@ -15,6 +15,9 @@ from bot.config import ConfigError, load_slackbot_auth
 # Slack gives slash commands 3 seconds to respond, so keep every call short.
 TIMEOUT_SECONDS = 2
 RETRY_DELAY_SECONDS = 0.1
+RESPONSE_URL_PREFIX = "https://hooks.slack.com/"
+
+T = TypeVar("T")
 
 REQUIRED_SCOPES = ("commands", "chat:write", "im:write", "files:write")
 
@@ -87,15 +90,36 @@ def _call(method: str, timeout: float, params: dict[str, Any]) -> tuple[dict[str
         headers={"Authorization": f"Bearer {_load_token()}"},
         method="POST",
     )
+    return _retry_once(lambda seconds: _send(method, request, seconds), timeout)
+
+
+def post_to_channel(response_url: str, text: str, timeout: float = TIMEOUT_SECONDS) -> None:
+    """Post publicly in the channel where a slash command was used, through its response_url.
+
+    This needs no scope, and the bot doesn't have to be in the channel.
+    """
+    if not response_url.startswith(RESPONSE_URL_PREFIX):
+        raise SlackApiError("channel message: the response_url is missing or invalid")
+    request = urllib.request.Request(
+        response_url,
+        data=json.dumps({"response_type": "in_channel", "text": text}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    _retry_once(lambda seconds: _open("channel message", request, seconds), timeout)
+
+
+def _retry_once(send: Callable[[float], T], timeout: float) -> T:
+    """Call send(seconds left), and once more if Slack certainly didn't act on the first request."""
     give_up_at = time.monotonic() + timeout
     try:
-        return _send(method, request, time_left(give_up_at))
+        return send(time_left(give_up_at))
     except SlackApiError as e:
         delay = RETRY_DELAY_SECONDS if e.retry_after is None else e.retry_after
         if not e.can_retry or delay >= give_up_at - time.monotonic():
             raise
     time.sleep(delay)
-    return _send(method, request, time_left(give_up_at))
+    return send(time_left(give_up_at))
 
 
 def _load_token() -> str:

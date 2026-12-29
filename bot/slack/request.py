@@ -11,11 +11,13 @@ class Request:
     """A parsed slash command."""
 
     def __init__(self, action: str, args: list[str], requester_id: str,
-                 trigger_id: str = "") -> None:
+                 trigger_id: str = "", response_url: str = "") -> None:
         self.action: str = action
         self.args: list[str] = args
         self.requester_id: str = requester_id
         self.trigger_id: str = trigger_id
+        # Lets the bot reply in the command's channel later (up to 5 times within 30 minutes).
+        self.response_url: str = response_url
 
 
 def parse_body(body: str) -> dict[str, str]:
@@ -44,7 +46,8 @@ def extract_info(http_post_data: Any) -> Request:
 
     requester_id = require_field("user_id", http_post_data)
 
-    return Request(action, args, requester_id, http_post_data.get("trigger_id", ""))
+    return Request(action, args, requester_id, http_post_data.get("trigger_id", ""),
+                   http_post_data.get("response_url", ""))
 
 
 def parse_arg_as_user(raw_arg: str) -> tuple[str, str]:

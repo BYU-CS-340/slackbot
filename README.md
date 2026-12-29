@@ -13,7 +13,7 @@ TweeterBot manages online and in-person passoff queues for CS340. `index.php` fo
 | `/queue`            | List both queues with join times.                                             |
 | `/nevermind`        | Leave your queue.                                                             |
 
-Students can join only one queue at a time. In-person queue order starts when the form is submitted; canceling does not join. The form requires an explicit Yes or No and confirms the join privately. To switch queues or change your preference, leave and rejoin, which resets your place. Positions count people ahead, starting at zero.
+Students can join only one queue at a time. In-person queue order starts when the form is submitted; canceling does not join. The form requires an explicit Yes or No. Submitting it announces the join in the channel where the command was used; the student's answer is shown only to them. To switch queues or change your preference, leave and rejoin, which resets your place. Positions count people ahead, starting at zero.
 
 ## TA commands
 
@@ -266,6 +266,7 @@ Start with `/errorlog`, then `/bottest`. Each log entry has a time, a category, 
 | `missing_scope` | The log lists the needed and granted scopes. Add the needed one under **OAuth & Permissions**, then **reinstall the app**. |
 | `invalid_auth`, `token_revoked`, or `account_inactive` | Copy the current bot token from the Slack app into the secrets file. |
 | `ratelimited` | Wait for the time shown, then try again. |
+| "Could not announce in the channel" | The student is in the queue, but the channel wasn't told. Slack only accepts the message within 30 minutes of the command, so a form left open longer causes this. |
 | "DM ... may not have been sent" | Slack was slow. The bot doesn't send it again, to avoid duplicates. The channel message asks the TA to check with the student. |
 | `no such column: user_id` | An old `tas` table with a version that can't upgrade it. Deploy the current version. |
 | "The queue is busy, so nothing was changed" | Another command held the database for over a second. Try again. If it continues, check for a stuck process or a problem with the file server. |
@@ -296,7 +297,7 @@ bot/
     signature.py       Checks Slack's request signature
     request.py         Request, parsing the incoming command and @-mentions
     responses.py       send_message / send_error (the JSON reply to Slack)
-    api.py             Outgoing Slack Web API calls (views.open, file upload)
+    api.py             Outgoing Slack Web API calls (views.open, file upload, channel messages)
     notify.py          DMs to students, and which of them failed
   storage/
     database.py        Opens and upgrades the SQLite database
@@ -307,7 +308,7 @@ bot/
 
 `run()` routes slash commands to `run_action()` and modal submissions to `handle_interaction()`. To add a command, write its handler in `bot/handlers/` and register its name without the leading slash in `STUDENT_HANDLERS` or `TA_ONLY_HANDLERS` in `bot/router.py`. Handlers accept a `Request` and return `None`.
 
-The request exposes `action`, `args`, `requester_id`, and `trigger_id`. Use `PersistentQueue` for queue access, `TaList` for TA access, and `parse_arg_as_user()` for user mentions. Queue selection and removal happen in a single transaction to prevent concurrent TAs from calling the same student.
+The request exposes `action`, `args`, `requester_id`, `trigger_id`, and `response_url`. Use `PersistentQueue` for queue access, `TaList` for TA access, and `parse_arg_as_user()` for user mentions. Queue selection and removal happen in a single transaction to prevent concurrent TAs from calling the same student.
 
 Use `send_message()` for a private command response or `send_message(..., private=False)` for a channel announcement. Mention users as `<@USER_ID>`. Emit only one JSON response per request; modal submissions use Slack's response-action format.
 

@@ -21,6 +21,8 @@ def open_consent_modal(req: Request) -> None:
         return
     view = {
         "type": "modal", "callback_id": "inperson_consent",
+        # Slack returns this with the submission, which doesn't say which channel the command came from.
+        "private_metadata": json.dumps({"response_url": req.response_url}),
         "title": {"type": "plain_text", "text": "In-person passoff"},
         "submit": {"type": "plain_text", "text": "Join queue"},
         "close": {"type": "plain_text", "text": "Cancel"},
@@ -42,6 +44,22 @@ def open_consent_modal(req: Request) -> None:
         log(f"Could not open the consent form: {type(e).__name__}: {e}", category_of(e))
         send_message("Could not open the join form. Please try /passoff-inperson again. "
                      "You have not joined the queue.")
+
+
+def announce_join(view: dict[str, Any], user_id: str, position: int, total: int) -> bool:
+    """Tell the channel that a student joined. Never raises, because they are already in the queue."""
+    try:
+        response_url = json.loads(view.get("private_metadata") or "{}").get("response_url", "")
+        slack_api.post_to_channel(
+            response_url,
+            f"<@{user_id}> was added to the in-person passoff queue. There are {position} people in front of them "
+            f"in that queue, and {total} in front of them across both queues.",
+            min(slack_api.TIMEOUT_SECONDS, deadline.remaining()),
+        )
+        return True
+    except Exception as e:
+        log(f"Could not announce in the channel that {user_id} joined: {type(e).__name__}: {e}", category_of(e))
+        return False
 
 
 def handle_interaction(payload: dict[str, Any]) -> None:
@@ -71,6 +89,9 @@ def handle_interaction(payload: dict[str, Any]) -> None:
         message = (f"You joined the in-person queue with {position} people ahead in that queue "
                    f"({total} ahead across both queues). "
                    f"{preference} Use /wait to check your place or /nevermind to leave.")
+        if not announce_join(view, user_id, position, total):
+            message += (" The channel message may not have been posted, but you are in the queue. "
+                        "TAs can see you with /queue.")
     print(json.dumps({"response_action": "update", "view": {
         "type": "modal", "title": {"type": "plain_text", "text": "Passoff queue"},
         "close": {"type": "plain_text", "text": "Done"},
