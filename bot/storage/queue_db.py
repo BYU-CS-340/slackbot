@@ -1,12 +1,9 @@
 # Copyright 2025 Brigham Young University. All rights reserved.
 
-import os
-import sqlite3
 import time
-from pathlib import Path
 from typing import Any, NamedTuple
 
-from bot.config import DB_PATH
+from bot.storage.database import connect
 
 
 class IndividualPassoffRequired(Exception):
@@ -19,50 +16,16 @@ class Entry(NamedTuple):
     joined_at: int | None  # Unix time; None if they joined before join times were recorded.
 
 
-# Database, and folder it is in, must be writeable. This is why it is in a ./db folder.
-# There is no error handling here - Use self.lastErrorMsg() to get error messages when things break.
-
-
 class PersistentQueue:
     QUEUE_TYPES = ("online", "inperson")
 
     def __init__(self) -> None:
-        db_name = DB_PATH
-        Path(db_name).parent.mkdir(parents=True, exist_ok=True)
-        db_exists = os.path.exists(db_name)
-        self.conn = sqlite3.connect(db_name)
+        self.conn = connect()
         self.cursor = self.conn.cursor()
-        if not db_exists:
-            # Lab machines are shared: allow the owner and group, not everyone.
-            os.chmod(db_name, 0o660)
-        self.create_tables()
 
     def __del__(self) -> None:
         if hasattr(self, "conn"):
             self.conn.close()
-
-    def create_tables(self) -> None:
-        # Serialize migration with joins/dequeues from other HTTP requests.
-        with self.conn:
-            self.cursor.execute("BEGIN IMMEDIATE")
-            self.cursor.execute("CREATE TABLE IF NOT EXISTS queue(user TEXT NOT NULL);")
-            columns = {row[1] for row in self.cursor.execute("PRAGMA table_info(queue)")}
-            if "queue_type" not in columns:
-                # Preserve existing students and their original rowid/join order.
-                self.cursor.execute(
-                    "ALTER TABLE queue ADD COLUMN queue_type TEXT NOT NULL "
-                    "DEFAULT 'inperson' CHECK(queue_type IN ('online', 'inperson'))"
-                )
-            if "group_ok" not in columns:
-                self.cursor.execute(
-                    "ALTER TABLE queue ADD COLUMN group_ok INTEGER NOT NULL "
-                    "DEFAULT 0 CHECK(group_ok IN (0, 1))"
-                )
-            if "joined_at" not in columns:
-                self.cursor.execute("ALTER TABLE queue ADD COLUMN joined_at INTEGER")
-            self.cursor.execute(
-                "CREATE TABLE IF NOT EXISTS consent_submissions(view_id TEXT PRIMARY KEY)"
-            )
 
     def get_entries(self, queue_type: str | None = None) -> list[Entry]:
         if queue_type is None:
@@ -107,9 +70,11 @@ class PersistentQueue:
             )
             return self.get_postion_in_queue(user_id, queue_type)
 
-    def remove_user_from_queue(self, user_id: str) -> None:
+    def remove_user_from_queue(self, user_id: str) -> bool:
+        """Return False if the user wasn't in a queue, for example because a TA just called them."""
         with self.conn:
             self.cursor.execute("DELETE FROM queue WHERE user = ?", [user_id])
+            return self.cursor.rowcount > 0
 
     def clear_queue(self) -> list[Entry]:
         """Empty both queues and return exactly the entries that were removed."""

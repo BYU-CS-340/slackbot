@@ -1,32 +1,49 @@
 # Copyright 2025 Brigham Young University. All rights reserved.
 
-import json
-
-from bot.config import TA_DICT_PATH
-from bot.storage.queue_db import PersistentQueue
+from bot.config import ConfigError, TA_DICT_PATH, load_json_object
+from bot.storage.database import LEGACY_TA_TABLE, columns_of, connect
+from bot.storage.errorlog import log
 
 
 class LastTaError(Exception):
     pass
 
 
+def load_ta_file() -> dict[str, str]:
+    """Read {user ID: name}, using the ID when a name is missing."""
+    tas = {}
+    for user_id, name in load_json_object(TA_DICT_PATH).items():
+        if not user_id.strip():
+            raise ConfigError(f"{TA_DICT_PATH} contains an empty member ID")
+        tas[user_id] = name if isinstance(name, str) and name.strip() else user_id
+    return tas
+
+
 class TaList:
     """TA access, stored in the same database as the queue so concurrent edits are safe."""
 
     def __init__(self) -> None:
-        self.db = PersistentQueue()  # Owns the connection; closes it when garbage-collected.
-        self.conn = self.db.conn
+        self.conn = connect()
+        # The last TA can't be removed, so an empty table means it was never set up.
+        if not self.get_all():
+            self._import_file()
+
+    def __del__(self) -> None:
+        if hasattr(self, "conn"):
+            self.conn.close()
+
+    def _import_file(self) -> None:
+        tas = load_ta_file()
         with self.conn:
             self.conn.execute("BEGIN IMMEDIATE")
-            self.conn.execute("CREATE TABLE IF NOT EXISTS tas(user_id TEXT PRIMARY KEY, name TEXT NOT NULL)")
-            # The last TA can't be removed, so an empty table means it was never set up.
-            if not self.get_all():
-                self._import_json()
-
-    def _import_json(self) -> None:
-        with TA_DICT_PATH.open("r") as f:
-            tas = json.load(f)
-        self.conn.executemany("INSERT INTO tas(user_id, name) VALUES (?, ?)", list(tas.items()))
+            if self.get_all():
+                return  # Another request imported the file first.
+            self.conn.executemany("INSERT INTO tas(user_id, name) VALUES (?, ?)", list(tas.items()))
+        if columns_of(self.conn, LEGACY_TA_TABLE):
+            legacy = {row[0] for row in self.conn.execute(f"SELECT user FROM {LEGACY_TA_TABLE}")}
+            if skipped := sorted(legacy - tas.keys()):
+                log("These users are in the old TA table but not in ta_slack_member_ids.json, so they do "
+                    f"not have TA access: {', '.join(skipped)}. Use /ta add for any who should.", "database")
 
     def get_all(self) -> dict[str, str]:
         """Return {user ID: name} in the order TAs were added."""

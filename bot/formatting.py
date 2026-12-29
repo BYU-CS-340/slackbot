@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from bot.slack.notify import DmReport
 from bot.storage.queue_db import Entry, PersistentQueue
 
 
@@ -24,6 +25,23 @@ def build_queues_string(entries: list[Entry]) -> str:
         in_queue = [entry for entry in entries if entry.queue_type == queue_type]
         sections.append(f"{label} queue ({len(in_queue)}):\n" + (build_queue_string(in_queue) or "Empty."))
     return "\n\n".join(sections)
+
+
+def build_mentions(users: list[str]) -> str:
+    return ", ".join(f"<@{user}>" for user in users)
+
+
+def build_dm_warning(report: DmReport, ta_id: str) -> str:
+    """Tell the TA who may not know they were called. Empty if every DM was delivered."""
+    lines = []
+    if report.failed:
+        reasons = " ".join(dict.fromkeys(report.failed.values()))
+        lines.append(f"I couldn't DM {build_mentions(list(report.failed))}. {reasons}")
+    if report.unconfirmed:
+        lines.append(f"I couldn't confirm that my DM reached {build_mentions(report.unconfirmed)}.")
+    if not lines:
+        return ""
+    return f"\n\n:warning: <@{ta_id}>, please make sure they saw this message. " + " ".join(lines)
 
 
 def total_ahead(p: PersistentQueue, user_id: str) -> int:

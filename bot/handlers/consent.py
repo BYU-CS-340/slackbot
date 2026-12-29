@@ -1,10 +1,11 @@
 # Copyright 2025 Brigham Young University. All rights reserved.
 
 import json
-import urllib.error
 from typing import Any
 
+from bot import deadline
 from bot.config import load_slackbot_auth
+from bot.errors import category_of
 from bot.formatting import total_ahead
 from bot.slack import api as slack_api
 from bot.slack.request import Request
@@ -15,7 +16,7 @@ from bot.storage.queue_db import PersistentQueue
 
 def open_consent_modal(req: Request) -> None:
     if not load_slackbot_auth().get("SLACK_BOT_TOKEN") or not req.trigger_id:
-        log("Could not open the consent form: SLACK_BOT_TOKEN or trigger_id is missing")
+        log("Could not open the consent form: SLACK_BOT_TOKEN or trigger_id is missing", "configuration")
         send_message("Could not open the join form. Please contact a TA; you have not joined the queue.")
         return
     view = {
@@ -36,9 +37,9 @@ def open_consent_modal(req: Request) -> None:
         ],
     }
     try:
-        slack_api.call("views.open", trigger_id=req.trigger_id, view=json.dumps(view))
-    except (slack_api.SlackApiError, urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
-        log(f"Could not open the consent form: {type(e).__name__}: {e}")
+        slack_api.call("views.open", min(slack_api.TIMEOUT_SECONDS, deadline.remaining()), trigger_id=req.trigger_id, view=json.dumps(view))
+    except slack_api.SlackApiError as e:
+        log(f"Could not open the consent form: {type(e).__name__}: {e}", category_of(e))
         send_message("Could not open the join form. Please try /passoff-inperson again. "
                      "You have not joined the queue.")
 

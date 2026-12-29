@@ -13,6 +13,7 @@ import slackbot
 from bot.config import DB_PATH, ERROR_LOG_PATH, SLACKBOT_AUTHKEYS, TA_DICT_PATH
 from bot.slack.api import SlackApiError
 from bot.slack.signature import is_valid_signature
+from bot.storage.errorlog import OLD_LOG_PATH, set_context
 from bot.storage.queue_db import PersistentQueue
 
 SECRET = "test-signing-secret"
@@ -44,8 +45,9 @@ def run(raw_request):
 class BotTestCase(unittest.TestCase):
     def setUp(self):
         gc.collect()  # Close leftover connections; Windows can't delete an open database.
-        for path in (DB_PATH, ERROR_LOG_PATH):
+        for path in (DB_PATH, ERROR_LOG_PATH, OLD_LOG_PATH):
             path.unlink(missing_ok=True)
+        set_context("")
         SLACKBOT_AUTHKEYS.parent.mkdir(exist_ok=True)
         SLACKBOT_AUTHKEYS.write_text(json.dumps({"SLACK_SIGNING_SECRET": SECRET}))
         TA_DICT_PATH.write_text(json.dumps({TA: "alice"}))

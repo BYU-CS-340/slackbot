@@ -53,11 +53,9 @@ def handle_nevermind(req: Request) -> None:
         user_id = req.requester_id
         pronoun = "you"
 
-    p = PersistentQueue()
-    if not p.is_user_in_queue(user_id):
+    if not PersistentQueue().remove_user_from_queue(user_id):
         send_message(f"Couldn't remove {pronoun} from the queue. Were {pronoun} in it?")
     else:
-        p.remove_user_from_queue(user_id)
         send_message(f"Successfully removed {pronoun} from the queue.")
 
 

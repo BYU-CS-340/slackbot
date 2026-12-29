@@ -2,7 +2,8 @@
 
 import re
 
-from bot.formatting import build_queues_string
+from bot.checks import run_checks
+from bot.formatting import build_dm_warning, build_mentions, build_queues_string
 from bot.slack.notify import send_dms
 from bot.slack.request import parse_arg_as_user, Request
 from bot.slack.responses import send_error, send_message
@@ -22,8 +23,9 @@ def handle_next(req: Request) -> None:
         label, instruction = "online", f"Please DM <@{req.requester_id}> the link to your Zoom meeting."
     else:
         label, instruction = "in-person", "Please come in."
-    send_dms([entry.user], f"You are up for your {label} passoff with <@{req.requester_id}>. {instruction}")
-    send_message(f"You are up <@{entry.user}>. {instruction}", private=False)
+    report = send_dms([entry.user], f"You are up for your {label} passoff with <@{req.requester_id}>. {instruction}")
+    send_message(f"You are up <@{entry.user}>. {instruction}" + build_dm_warning(report, req.requester_id),
+                 private=False)
 
 
 def handle_next_group(req: Request) -> None:
@@ -48,9 +50,9 @@ def handle_next_group(req: Request) -> None:
     if not users:
         send_message("Hmm, no one is in the in-person queue, so nothing was done.")
         return
-    send_dms(users, f"You are up for your in-person group passoff with <@{req.requester_id}>. Please come in.")
-    mentions = ", ".join(f"<@{user}>" for user in users)
-    send_message(f"You are up {mentions}. Please come in.", private=False)
+    report = send_dms(users, f"You are up for your in-person group passoff with <@{req.requester_id}>. Please come in.")
+    send_message(f"You are up {build_mentions(users)}. Please come in." + build_dm_warning(report, req.requester_id),
+                 private=False)
 
 
 def handle_clear_queue(req: Request) -> None:
@@ -113,5 +115,6 @@ def handle_ta(req: Request) -> None:
 
 def handle_bottest(req: Request) -> None:
     msg = f"action: '{req.action}'\nargs: {req.args}\nrequester_id: '{req.requester_id}'"
-    send_message(msg)
+    checks = "\n".join(str(check) for check in run_checks())
+    send_message(f"{msg}\n\nWeb server checks:\n{checks}")
 

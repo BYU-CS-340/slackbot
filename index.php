@@ -13,6 +13,8 @@ function run_python_slackbot() {
     'body' => file_get_contents('php://input'),
     'timestamp' => $_SERVER['HTTP_X_SLACK_REQUEST_TIMESTAMP'] ?? '',
     'signature' => $_SERVER['HTTP_X_SLACK_SIGNATURE'] ?? '',
+    // Lets the bot count its own startup time toward Slack's 3-second limit.
+    'received_at' => $_SERVER['REQUEST_TIME_FLOAT'] ?? null,
   ]);
 
   // Use stdin: command-line arguments are visible to every user on the machine.

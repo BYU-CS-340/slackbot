@@ -29,7 +29,7 @@ Students can join only one queue at a time. In-person queue order starts when th
 | `/ta`                  | List TAs.                                                           |
 | `/ta add @student`     | Grant TA access.                                                    |
 | `/ta rmv @student`     | Remove TA access. The last TA can't be removed.                     |
-| `/bottest`             | Show the parsed command, arguments, and requester ID.               |
+| `/bottest`             | Show the parsed command and check the web server's setup.           |
 | `/errorlog`            | Get the bot's error log (`db/error.log`) as a direct message.       |
 | `/errorlog clear`      | Empty the error log.                                                |
 
@@ -41,7 +41,7 @@ Groups never skip someone who requested an individual passoff. Selection stops b
 
 ### Notifications and join times
 
-Every `/next*` command mentions the called students in the channel and also sends each of them a DM. If a DM fails, the channel announcement still goes out and the reason is written to `/errorlog`.
+Every `/next*` command mentions the called students in the channel and also sends each of them a DM. If a DM fails or can't be confirmed, the channel announcement still goes out and asks the TA to make sure the student saw it. The reason is written to `/errorlog`. Called students leave the queue whether or not the DM arrives.
 
 `/queue`, `/closequeue`, and `/clearqueue` show when each student joined, in the reader's own time zone. Students who joined before join times were recorded show "join time unknown".
 
@@ -101,22 +101,34 @@ Remove any old `/next_group` registration.
 
 | Try | What it confirms |
 | --- | --- |
-| `/bottest` as a TA | The URL, signing secret, and TA list work. |
+| `/bottest` as a TA | The URL, signing secret, and TA list work. It also lists the web server checks; none should say `FAIL`. |
 | `/passoff-inperson`, then submit the form | The bot token and interactivity work. |
 | `/next-inperson` after that | The student gets a DM, so `chat:write` works. This calls the first in-person student, so test with an empty queue. |
 | `/ta add @someone` with a real new TA | Escaping works. |
 | `/errorlog` | The log arrives as a file, so the DM scopes work. This only tests them if something has been logged. |
 
-If every command fails with HTTP 401, the signing secret is missing, wrong, or unreadable by the web server. For other failures, check `/errorlog`.
+If something fails, see [Troubleshooting](#troubleshooting).
 
 ## Deployment and data
 
 Production runs on the CS lab machines, which you can reach over SSH. Contact OIT on the first floor of the TMCB if you need filesystem permissions.
 
-| Path | Contents |
-| --- | --- |
-| `/users/groups/cs340ta/public_html/slack` | This repo |
-| `/users/groups/cs340ta/slackbot-private` | `secrets/` and `db/` |
+```
+/users/groups/cs340ta/
+├── public_html/
+│   └── slack/                               This repo
+└── slackbot-private/
+    ├── db/
+    │   ├── queue.sqlite                     Queues and TA access; created automatically
+    │   ├── error.log                        Error log; created automatically
+    │   └── error.log.1                      Older entries, once error.log reaches 256 KB
+    └── secrets/
+        ├── slackbot_authkeys.json           Bot token and signing secret
+        ├── ta_slack_member_ids.json         TA list, imported into the database once
+        └── backup_slack_member_ids.json     Backup TA list for recovery
+```
+
+Never commit anything in `db/` or `secrets/`.
 
 ### Server requirements
 
@@ -126,17 +138,9 @@ Production runs on the CS lab machines, which you can reach over SSH. Contact OI
 
 ### Private files
 
-`public_html` is served to the internet, so `secrets/` and `db/` must stay out of it. The bot looks for them in `slackbot-private/`, beside `public_html`. If that folder doesn't exist, it uses the repo folder, which is convenient for development but unsafe in production. Set the `SLACKBOT_PRIVATE_DIR` environment variable to use another location.
+`public_html` is served to the internet, so the bot **refuses to run** if `secrets/` and `db/` would be inside it. Slack then shows an error for every command, and the web server's error log says `Refusing to run`.
 
-| File | Contents |
-| --- | --- |
-| `secrets/slackbot_authkeys.json` | Bot token and signing secret |
-| `secrets/ta_slack_member_ids.json` | TA list, imported into the database once |
-| `secrets/backup_slack_member_ids.json` | Backup TA list for [recovery](#ta-access) |
-| `db/queue.sqlite` | Queues and TA access; created automatically |
-| `db/error.log` | Error log; created automatically |
-
-Never commit these files.
+The bot looks for both folders in `slackbot-private/`, beside `public_html`. Set the `SLACKBOT_PRIVATE_DIR` environment variable to use another location. In a checkout outside `public_html`, such as on your own computer, it falls back to the repo folder.
 
 #### Secrets file
 
@@ -149,13 +153,87 @@ Never commit these files.
 }
 ```
 
+### Preflight check
+
+`preflight.py` checks Python, SQLite, the private folder, secrets, permissions, and the database. It changes nothing.
+
+```bash
+python3 preflight.py           # local checks only
+python3 preflight.py --slack   # also check the bot token and its scopes with Slack
+```
+
+`FAIL` must be fixed. `WARN` needs a look; for example, a pending database upgrade is a warning. The exit code is 1 if anything failed.
+
+These results describe **your account on the command line**. The web server can use a different account, PHP, or Python, so run `/bottest` in Slack after deploying to repeat the local checks there.
+
+### Deploying an update
+
+Commit and push from a local checkout. Avoid committing from the lab machines because of repository permissions. Then, on the server:
+
+1. **Back up the database.** This is safe while the bot is running:
+
+   ```bash
+   cd /users/groups/cs340ta/slackbot-private
+   python3 -c "import sqlite3, sys; sqlite3.connect('db/queue.sqlite').backup(sqlite3.connect(sys.argv[1]))" ~/queue-backup-$(date +%F-%H%M).sqlite
+   ```
+
+2. **Check the new version before it goes live.** Pulling takes effect immediately, so check a separate copy first. Replace `main` with the branch you are deploying:
+
+   ```bash
+   cd /users/groups/cs340ta/public_html/slack
+   git rev-parse HEAD             # note this for rollback
+   git fetch
+   git worktree add --detach ~/slackbot-check origin/main
+   SLACKBOT_PRIVATE_DIR=/users/groups/cs340ta/slackbot-private python3 ~/slackbot-check/preflight.py --slack
+   (cd ~/slackbot-check && python3 -m unittest discover -s tests -t .)
+   git worktree remove ~/slackbot-check
+   ```
+
+3. **Pull:** `git pull`
+4. **Update the Slack app** if the update adds scopes or commands. Reinstall it after changing scopes, and copy the bot token again if it changed.
+5. **Test** as described in [Check the setup](#check-the-setup), starting with `/bottest`. Do this while the queues are empty.
+
+### Rolling back
+
+```bash
+cd /users/groups/cs340ta/public_html/slack
+git switch --detach <commit noted before the update>
+```
+
+Run `git switch <branch>` to return to the normal version. Database upgrades only add columns and tables or rename an old table, so a version that already used `slackbot-private/` can keep using the upgraded database. Restore a backup only if data was damaged, because it discards every queue and TA change made since. Versions from before `slackbot-private/` also need `secrets/` and `db/` inside the repo folder, which exposes them; avoid going back that far.
+
+### Database upgrades
+
+The first request after an update upgrades the database in one transaction. If that fails, the database is left as it was. Requests after that don't repeat it.
+
+- **Queue:** order is kept. For students who joined under an older version, a missing queue type becomes in-person, missing group consent becomes individual-only, and a missing join time shows as "join time unknown".
+- **Old `tas(user)` table:** kept as `tas_legacy`, but **it doesn't grant access**, because its entries may be former TAs. TAs are imported from `ta_slack_member_ids.json` instead. Anyone who was only in the old table is listed in `/errorlog`; use `/ta add` for those who should have access.
+- **Databases already fixed by hand** by renaming `tas` to `tas_old` need no change. `tas_old` is never used.
+- **Any other layout** is left untouched, and the bot reports an error.
+
+Don't switch the database to SQLite's WAL mode. It is unsafe if the folder is on NFS.
+
+### TA access
+
+TA access is stored in the database and managed with `/ta`. The first command that needs it imports `secrets/ta_slack_member_ids.json`, a JSON object of `{"<member ID>": "<name>"}`. After that, editing the file has no effect. The bot refuses to remove the last TA.
+
+If no current TA is available to grant access:
+
+1. Back up the database as shown above.
+2. Copy `backup_slack_member_ids.json` over `ta_slack_member_ids.json` in `secrets/`, and make sure it lists someone who is available.
+3. Clear the stored list from the `slackbot-private` folder. The next TA command imports the file again.
+
+   ```bash
+   python3 -c "import sqlite3; c = sqlite3.connect('db/queue.sqlite'); c.execute('DELETE FROM tas'); c.commit()"
+   ```
+
 ### Moving from the old layout
 
-Earlier versions kept `secrets/` and `db/` inside the repo folder and didn't check the signing secret. To upgrade such a server:
+Earlier versions kept `secrets/` and `db/` inside the repo folder and didn't check the signing secret. The bot is unavailable between steps 2 and 3, so do them together.
 
-1. Add `SLACK_SIGNING_SECRET` to the secrets file.
-2. Back up the database, then pull the new code. Older code can't find the folders once they move, so pull first.
-3. Move both folders together. An empty `slackbot-private/` also stops the bot, because it is used as soon as it exists.
+1. Add `SLACK_SIGNING_SECRET` to the secrets file, and back up the database.
+2. Pull the new code.
+3. Move both folders:
 
    ```bash
    cd /users/groups/cs340ta/public_html/slack
@@ -165,46 +243,47 @@ Earlier versions kept `secrets/` and `db/` inside the repo folder and didn't che
 4. Older databases are open to every user on the machine. Check with `ls -l` that the web server user owns `queue.sqlite` or is in its group, then run `chmod 660` on it. New databases already have these permissions.
 5. If the secrets were ever reachable from a browser, rotate the bot token and signing secret in the Slack app settings.
 
-### Deploying an update
+## Troubleshooting
 
-1. Commit and push from a local checkout. Avoid committing from the lab machines because of repository permissions.
-2. On the server, back up the database and pull:
+Start with `/errorlog`, then `/bottest`. Each log entry has a time, a category, and the command that was running:
 
-   ```bash
-   cd /users/groups/cs340ta/public_html/slack
-   cp -p ../../slackbot-private/db/queue.sqlite ~/queue-backup.sqlite
-   git pull
-   ```
+```
+[2026-12-29T15:58:18-07:00] [slack_api] [/next by U123] Could not DM U456: ...
+```
 
-3. If the update adds scopes or commands, update the Slack app too.
-4. Run `/bottest` as a TA.
+| Category | Meaning |
+| --- | --- |
+| `configuration` | A file, secret, or permission on the server is wrong. |
+| `database` | SQLite failed or was locked, or an upgrade needs your attention. |
+| `slack_api` | Slack answered with an error. |
+| `network` | Slack couldn't be reached or didn't answer in time. |
+| `internal` | Probably a bug in the bot. |
 
-The database upgrades itself and keeps the queue order. For students who joined under an older version, a missing queue type becomes in-person, missing group consent becomes individual-only, and a missing join time shows as "join time unknown".
-
-### TA access
-
-TA access is stored in the database and managed with `/ta`. The first command that needs it imports `secrets/ta_slack_member_ids.json`, a JSON object of `{"<member ID>": "<name>"}`. After that, editing the file has no effect. The bot refuses to remove the last TA.
-
-If no current TA is available to grant access:
-
-1. Back up the database.
-2. Copy `backup_slack_member_ids.json` over `ta_slack_member_ids.json` in `secrets/`, and make sure it lists someone who is available.
-3. Clear the stored list from the `slackbot-private` folder. The next TA command imports the file again.
-
-   ```bash
-   python3 -c "import sqlite3; c = sqlite3.connect('db/queue.sqlite'); c.execute('DELETE FROM tas'); c.commit()"
-   ```
+| Problem | What to do |
+| --- | --- |
+| Every command fails with HTTP 401 | The signing secret is missing, wrong, or unreadable by the web server. A wrong value isn't logged. |
+| Every command fails with HTTP 500 | See the web server's error log. Usually `Refusing to run` (see [Private files](#private-files)) or an unsupported `python3`. |
+| `missing_scope` | The log lists the needed and granted scopes. Add the needed one under **OAuth & Permissions**, then **reinstall the app**. |
+| `invalid_auth`, `token_revoked`, or `account_inactive` | Copy the current bot token from the Slack app into the secrets file. |
+| `ratelimited` | Wait for the time shown, then try again. |
+| "DM ... may not have been sent" | Slack was slow. The bot doesn't send it again, to avoid duplicates. The channel message asks the TA to check with the student. |
+| `no such column: user_id` | An old `tas` table with a version that can't upgrade it. Deploy the current version. |
+| "The queue is busy, so nothing was changed" | Another command held the database for over a second. Try again. If it continues, check for a stuck process or a problem with the file server. |
 
 ## Development
 
-Run the tests with `python3 -m unittest discover -s tests -t .`. They use a temporary folder, never the real database or secrets.
+Run the tests with `python3 -m unittest discover -s tests -t .`. They use a temporary folder and never contact Slack or touch the real database or secrets.
 
 ### Code layout
 
 ```
+preflight.py           Command-line setup check
 slackbot.py            Entry point: verifies the request; slash commands go to the router, modal submissions to handlers/consent.py
 bot/
   config.py            File paths (secrets/ and db/ location) and secret loading
+  checks.py            Read-only setup checks for preflight.py and /bottest
+  deadline.py          Time budget that keeps each request within Slack's 3-second limit
+  errors.py            Sorts errors into log categories and explains them to users
   router.py            Maps each command to its handler; marks which are TA-only
   auth.py              TA permission checks
   formatting.py        Queue list and position text
@@ -218,11 +297,12 @@ bot/
     request.py         Request, parsing the incoming command and @-mentions
     responses.py       send_message / send_error (the JSON reply to Slack)
     api.py             Outgoing Slack Web API calls (views.open, file upload)
-    notify.py          DMs to students
+    notify.py          DMs to students, and which of them failed
   storage/
+    database.py        Opens and upgrades the SQLite database
     queue_db.py        PersistentQueue (SQLite)
     ta_db.py           TaList, who has TA access (SQLite)
-    errorlog.py        Appends failures to db/error.log
+    errorlog.py        Writes, rotates, and reads db/error.log
 ```
 
 `run()` routes slash commands to `run_action()` and modal submissions to `handle_interaction()`. To add a command, write its handler in `bot/handlers/` and register its name without the leading slash in `STUDENT_HANDLERS` or `TA_ONLY_HANDLERS` in `bot/router.py`. Handlers accept a `Request` and return `None`.
@@ -230,3 +310,5 @@ bot/
 The request exposes `action`, `args`, `requester_id`, and `trigger_id`. Use `PersistentQueue` for queue access, `TaList` for TA access, and `parse_arg_as_user()` for user mentions. Queue selection and removal happen in a single transaction to prevent concurrent TAs from calling the same student.
 
 Use `send_message()` for a private command response or `send_message(..., private=False)` for a channel announcement. Mention users as `<@USER_ID>`. Emit only one JSON response per request; modal submissions use Slack's response-action format.
+
+Waiting on the database or Slack must fit in the time budget in `bot/deadline.py`. To change the database layout, add the step to both `pending_migrations()` and `migrate()` in `bot/storage/database.py`.
