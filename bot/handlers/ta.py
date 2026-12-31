@@ -2,7 +2,7 @@
 
 import re
 
-from bot.checks import run_checks
+from bot.checks import check_dm, check_slack, run_checks
 from bot.formatting import build_dm_warning, build_mentions, build_queues_string
 from bot.slack.notify import send_dms
 from bot.slack.request import parse_arg_as_user, Request
@@ -115,6 +115,6 @@ def handle_ta(req: Request) -> None:
 
 def handle_bottest(req: Request) -> None:
     msg = f"action: '{req.action}'\nargs: {req.args}\nrequester_id: '{req.requester_id}'"
-    checks = "\n".join(str(check) for check in run_checks())
-    send_message(f"{msg}\n\nWeb server checks:\n{checks}")
+    checks = "\n".join(str(check) for check in run_checks() + check_slack() + check_dm(req.requester_id))
+    send_message(f"{msg}\n\nSetup checks:\n{checks}")
 

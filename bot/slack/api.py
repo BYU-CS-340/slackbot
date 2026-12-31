@@ -78,9 +78,9 @@ def call(method: str, timeout: float = TIMEOUT_SECONDS, **params: Any) -> dict[s
     return _call(method, timeout, params)[0]
 
 
-def granted_scopes() -> set[str]:
+def granted_scopes(timeout: float = TIMEOUT_SECONDS) -> set[str]:
     """Return the bot token's scopes. Raises SlackApiError if the token doesn't work."""
-    return _split_scopes(_header(_call("auth.test", TIMEOUT_SECONDS, {})[1], "X-OAuth-Scopes"))
+    return _split_scopes(_header(_call("auth.test", timeout, {})[1], "X-OAuth-Scopes"))
 
 
 def _call(method: str, timeout: float, params: dict[str, Any]) -> tuple[dict[str, Any], Any]:

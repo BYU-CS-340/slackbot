@@ -29,7 +29,7 @@ Students can join only one queue at a time. In-person queue order starts when th
 | `/ta`                  | List TAs.                                                           |
 | `/ta add @student`     | Grant TA access.                                                    |
 | `/ta rmv @student`     | Remove TA access. The last TA can't be removed.                     |
-| `/bottest`             | Show the parsed command and check the web server's setup.           |
+| `/bottest`             | Check the server and Slack setup, and send you a test DM.           |
 | `/errorlog`            | Get the bot's error log (`db/error.log`) as a direct message.       |
 | `/errorlog clear`      | Empty the error log.                                                |
 
@@ -67,7 +67,7 @@ Leave **Socket Mode** off; when it is on, Slack stops sending requests to `<URL>
 | Scope | Used for |
 | --- | --- |
 | `commands` | Slash commands. Slack usually adds this when you create one. |
-| `chat:write` | DMs to students called by the `/next*` commands. |
+| `chat:write` | DMs to students called by the `/next*` commands, and the `/bottest` test DM. |
 | `im:write` | Opening the DM for `/errorlog`. |
 | `files:write` | Sending the log file for `/errorlog`. |
 
@@ -99,15 +99,18 @@ Remove any old `/next_group` registration.
 
 ### Check the setup
 
-| Try | What it confirms |
-| --- | --- |
-| `/bottest` as a TA | The URL, signing secret, and TA list work. It also lists the web server checks; none should say `FAIL`. |
-| `/passoff-inperson`, then submit the form | The bot token and interactivity work. |
-| `/next-inperson` after that | The student gets a DM, so `chat:write` works. This calls the first in-person student, so test with an empty queue. |
-| `/ta add @someone` with a real new TA | Escaping works. |
-| `/errorlog` | The log arrives as a file, so the DM scopes work. This only tests them if something has been logged. |
+One TA can do this alone, in order, even while students are waiting. Use a private channel, because step 2 posts a message there.
 
-If something fails, see [Troubleshooting](#troubleshooting).
+| Step | Expect | What it confirms |
+| --- | --- | --- |
+| 1. `/bottest` | No `FAIL` lines, and a DM from the bot | URL, signing secret, TA list, server setup, bot token, scopes, and DMs |
+| 2. `/passoff-inperson`, then submit the form | The popup says you joined, and the channel is told | Interactivity and channel announcements |
+| 3. `/nevermind @yourself` | "Successfully removed" | Escaping for `/nevermind`; also takes you back out of the queue |
+| 4. `/ta add @yourself` | "User is already a TA" | Escaping for `/ta`; changes nothing |
+
+For most updates, step 1 is enough. Do all four after changing the Slack app's settings or the in-person form. If you registered a new command, run it once too.
+
+There is no need to try the other commands by hand: the [automated tests](#development) cover queue order, group rules, and permissions. If something fails, see [Troubleshooting](#troubleshooting).
 
 ## Deployment and data
 
@@ -164,7 +167,7 @@ python3 preflight.py --slack   # also check the bot token and its scopes with Sl
 
 `FAIL` must be fixed. `WARN` needs a look; for example, a pending database upgrade is a warning. The exit code is 1 if anything failed.
 
-These results describe **your account on the command line**. The web server can use a different account, PHP, or Python, so run `/bottest` in Slack after deploying to repeat the local checks there.
+These results describe **your account on the command line**. The web server can use a different account, PHP, or Python, so run `/bottest` in Slack after deploying to repeat all of these checks there.
 
 ### Deploying an update
 
@@ -191,7 +194,7 @@ Commit and push from a local checkout. Avoid committing from the lab machines be
 
 3. **Pull:** `git pull`
 4. **Update the Slack app** if the update adds scopes or commands. Reinstall it after changing scopes, and copy the bot token again if it changed.
-5. **Test** as described in [Check the setup](#check-the-setup), starting with `/bottest`. Do this while the queues are empty.
+5. **Test** as described in [Check the setup](#check-the-setup), starting with `/bottest`.
 
 ### Rolling back
 
@@ -275,6 +278,15 @@ Start with `/errorlog`, then `/bottest`. Each log entry has a time, a category, 
 
 Run the tests with `python3 -m unittest discover -s tests -t .`. They use a temporary folder and never contact Slack or touch the real database or secrets.
 
+| File | Covers |
+| --- | --- |
+| `test_commands.py` | What each command does. Start here when adding or changing one. |
+| `test_requests.py` | Signature checks, rejected requests, and crashes |
+| `test_slack_api.py` | Slack errors and retries |
+| `test_storage.py` | Simultaneous requests, database upgrades, and the log file |
+| `test_setup.py` | The private folder and `preflight.py` |
+| `helpers.py` | Shared setup, signed requests, and fake Slack replies |
+
 ### Code layout
 
 ```
@@ -282,7 +294,7 @@ preflight.py           Command-line setup check
 slackbot.py            Entry point: verifies the request; slash commands go to the router, modal submissions to handlers/consent.py
 bot/
   config.py            File paths (secrets/ and db/ location) and secret loading
-  checks.py            Read-only setup checks for preflight.py and /bottest
+  checks.py            Setup checks for preflight.py and /bottest
   deadline.py          Time budget that keeps each request within Slack's 3-second limit
   errors.py            Sorts errors into log categories and explains them to users
   router.py            Maps each command to its handler; marks which are TA-only
@@ -298,7 +310,7 @@ bot/
     request.py         Request, parsing the incoming command and @-mentions
     responses.py       send_message / send_error (the JSON reply to Slack)
     api.py             Outgoing Slack Web API calls (views.open, file upload, channel messages)
-    notify.py          DMs to students, and which of them failed
+    notify.py          DMs to users, and which of them failed
   storage/
     database.py        Opens and upgrades the SQLite database
     queue_db.py        PersistentQueue (SQLite)

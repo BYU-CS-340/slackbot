@@ -1,5 +1,5 @@
 # Copyright 2025 Brigham Young University. All rights reserved.
-"""Read-only checks of the server setup, used by preflight.py and /bottest.
+"""Checks of the setup, used by preflight.py and /bottest. They never change the database.
 
 They describe the process that runs them. From a shell that is your account; from /bottest
 it is the web server's account, which can have different permissions and a different Python.
@@ -14,9 +14,10 @@ import urllib.parse
 from pathlib import Path
 from typing import NamedTuple
 
-from bot import config
+from bot import config, deadline
 from bot.config import ConfigError
 from bot.slack import api
+from bot.slack.notify import send_dms
 from bot.storage.database import SchemaError, columns_of, pending_migrations
 from bot.storage.ta_db import load_ta_file
 
@@ -129,7 +130,7 @@ def _check_ta_file() -> list[Check]:
 def check_slack() -> list[Check]:
     """Contacts Slack, but only to ask who the token belongs to."""
     try:
-        granted = api.granted_scopes()
+        granted = api.granted_scopes(min(api.TIMEOUT_SECONDS, deadline.remaining()))
     except api.SlackApiError as e:
         return [Check(FAIL, "Slack", f"{e}. {e.advice}")]
     except ConfigError as e:
@@ -138,6 +139,16 @@ def check_slack() -> list[Check]:
         return [Check(FAIL, "Slack scopes", f"missing {', '.join(missing)}. Add them under OAuth & Permissions, "
                                             "then reinstall the app.")]
     return [Check(OK, "Slack", "the token works and has every required scope")]
+
+
+def check_dm(user_id: str) -> list[Check]:
+    """Send a real DM, because scopes alone don't show that Slack will deliver one."""
+    report = send_dms([user_id], "This is a test from /bottest. The bot can send DMs.")
+    if report.failed:
+        return [Check(FAIL, "DM", report.failed[user_id])]
+    if report.unconfirmed:
+        return [Check(WARN, "DM", "Slack was slow, so the test DM may not have been sent; try again")]
+    return [Check(OK, "DM", "sent you a test message")]
 
 
 def _describe(path: Path) -> str:
